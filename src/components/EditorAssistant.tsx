@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Eye,
+  MessageSquareText,
   Sparkles,
   Trash2,
   Wand2,
@@ -106,7 +107,7 @@ export function EditorAssistant({
   const [showDiff, setShowDiff] = useState(false);
   const [draft, setDraft] = useState('');
   const [busyApply, setBusyApply] = useState(false);
-  const [tab, setTab] = useState<'assist' | 'chat'>('assist');
+  const [tab, setTab] = useState<'assist' | 'chat'>('chat');
 
   const provider = activeProvider(settings, aiStatus);
   const selectedAction = AI_ACTIONS.find((a) => a.id === action) ?? AI_ACTIONS[0];
@@ -267,7 +268,7 @@ export function EditorAssistant({
           <div className="assistant-kicker">
             <Sparkles size={14} /> Writing assistant
           </div>
-          <h3 className="assistant-title">Review-first help</h3>
+          <h3 className="assistant-title">{tab === 'chat' ? 'Talk it through' : 'Review-first help'}</h3>
         </div>
         {onClose ? (
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close assistant">
@@ -280,20 +281,20 @@ export function EditorAssistant({
         <button
           type="button"
           role="tab"
+          aria-selected={tab === 'chat'}
+          className={cx('assistant-tab', tab === 'chat' && 'active')}
+          onClick={() => setTab('chat')}
+        >
+          <MessageSquareText size={14} /> Chat
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === 'assist'}
           className={cx('assistant-tab', tab === 'assist' && 'active')}
           onClick={() => setTab('assist')}
         >
           Actions
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'chat'}
-          className={cx('assistant-tab', tab === 'chat' && 'active')}
-          onClick={() => setTab('chat')}
-        >
-          <Sparkles size={14} /> Chat
         </button>
       </div>
 

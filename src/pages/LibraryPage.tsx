@@ -278,7 +278,6 @@ export default function LibraryPage() {
                     <div className="project-card-badges">
                       <Badge tone="neutral">{p.type}</Badge>
                       {p.genre ? <Badge tone="neutral">{p.genre}</Badge> : null}
-                      {p.sample ? <Badge tone="amber">Sample</Badge> : null}
                       {p.pinned ? <Badge tone="accent">Pinned</Badge> : null}
                     </div>
                     <h2 className="project-card-title">

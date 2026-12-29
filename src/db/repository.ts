@@ -24,7 +24,6 @@ import {
   idbPutMany,
   type ProjectStore,
 } from './db';
-import { createSampleWorkspace } from './seed';
 
 const SETTINGS_KEY = 'app-settings';
 
@@ -81,22 +80,22 @@ export async function saveProject(project: Project): Promise<void> {
   await idbPut('projects', project);
 }
 
+// Earlier builds pre-seeded a demo manuscript. The studio now opens blank, so any
+// project flagged as a sample is removed on start; user-created projects are never touched.
+async function removeSampleProjects(): Promise<void> {
+  const projects = await idbGetAll<Project>('projects');
+  for (const project of projects) {
+    if (project.sample === true) await deleteProject(project.id);
+  }
+}
+
 export async function initApp(): Promise<{ settings: Settings; projects: Project[] }> {
   if (initPromise) return initPromise;
   initPromise = (async () => {
-    let settings = await loadSettings();
+    const settings = await loadSettings();
     await saveSettings(settings);
-    let projects = await listProjects();
-    if (projects.length === 0) {
-      const { project, data } = createSampleWorkspace();
-      await saveProject(project);
-      for (const store of PROJECT_STORES) {
-        await idbPutMany(store, data[store] as { id: string }[]);
-      }
-      settings = { ...settings, defaultMode: 'drafting' };
-      projects = [project];
-    }
-    return { settings, projects };
+    await removeSampleProjects();
+    return { settings, projects: await listProjects() };
   })();
   try {
     return await initPromise;
@@ -147,6 +146,10 @@ export async function deleteProject(projectId: string): Promise<void> {
   for (const store of PROJECT_STORES) {
     await idbDeleteByProject(store, projectId);
   }
+  const kvRows = await idbGetAll<{ key: string }>('kv');
+  await Promise.all(
+    kvRows.filter((row) => row.key.startsWith(`chat:${projectId}:`)).map((row) => idbDelete('kv', row.key)),
+  );
   await idbDelete('projects', projectId);
 }
 

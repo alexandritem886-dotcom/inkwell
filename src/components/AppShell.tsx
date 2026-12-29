@@ -10,6 +10,7 @@ import {
   History,
   LayoutList,
   Menu,
+  MessageSquareText,
   Palette,
   Settings,
   ShieldCheck,
@@ -78,8 +79,9 @@ function InstallButton() {
   );
 }
 
-const PROJECT_NAV: { to: string; label: string; icon: ReactNode; end?: boolean }[] = [
+const PROJECT_NAV: { to: string; label: string; icon: ReactNode; ai?: boolean }[] = [
   { to: 'write', label: 'Editor', icon: <Feather size={17} /> },
+  { to: 'chat', label: 'AI Chat', icon: <MessageSquareText size={17} />, ai: true },
   { to: 'chapters', label: 'Chapters', icon: <LayoutList size={17} /> },
   { to: 'story', label: 'Story Architect', icon: <Compass size={17} /> },
   { to: 'continuity', label: 'Continuity', icon: <ShieldCheck size={17} /> },
@@ -241,7 +243,7 @@ function ProjectNavLinks({ onNavigate }: { onNavigate?: () => void }) {
           key={item.to}
           to={item.to}
           onClick={onNavigate}
-          className={({ isActive }) => cx('sidebar-link', isActive && 'active')}
+          className={({ isActive }) => cx('sidebar-link', item.ai && 'ai-link', isActive && 'active')}
         >
           {item.icon}
           <span>{item.label}</span>
@@ -286,7 +288,7 @@ function ProjectTabs() {
         <NavLink
           key={item.to}
           to={item.to}
-          className={({ isActive }) => cx('project-tab', isActive && 'active')}
+          className={({ isActive }) => cx('project-tab', item.ai && 'ai-tab', isActive && 'active')}
         >
           {item.label}
         </NavLink>

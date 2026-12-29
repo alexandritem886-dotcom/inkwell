@@ -110,6 +110,7 @@ function replyFeedback(req: ChatRequest, hints: ChatHints | undefined, text: str
 function replyWhatNext(hints?: ChatHints, text?: string): string {
   const chars = hints?.characters ?? [];
   const lead = chars[0]?.name ?? 'your protagonist';
+  const leadStart = chars[0]?.name ?? 'Your protagonist';
   const second = chars[1]?.name ?? 'the person closest to them';
   const open = (hints?.threads ?? []).filter((t) => t.status !== 'resolved');
   const thread = open[0];
@@ -120,9 +121,9 @@ function replyWhatNext(hints?: ChatHints, text?: string): string {
   lines.push('');
   const opts: string[] = [];
   if (thread) {
-    opts.push(`Press the thread. ${lead} gets one hard piece of evidence about “${thread.title}” — and it costs them something to take it. Force a choice before the chapter ends.`);
+    opts.push(`Press the thread. ${leadStart} gets one hard piece of evidence about “${thread.title}” — and it costs them something to take it. Force a choice before the chapter ends.`);
   } else {
-    opts.push(`Interrupt the plan. ${lead} arrives somewhere they were not supposed to be, and ${second} is already there. Let the scene end before either explains.`);
+    opts.push(`Interrupt the plan. ${leadStart} arrives somewhere they were not supposed to be, and ${second} is already there. Let the scene end before either explains.`);
   }
   opts.push(`Flip the power. Whoever has been answering questions refuses to answer one. A small lie in ${lead}'s own account gives ${second} leverage and the reader a reason to doubt them.`);
   if (titles.length > 1) {

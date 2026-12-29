@@ -121,7 +121,7 @@ export function ProjectFormModal({ open, onClose, project, onSaved }: Props) {
       <div className="project-form-grid">
         <div className="project-form-fields">
           <Field label="Title" required>
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. The Salt Lantern" autoFocus />
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. A Working Title" autoFocus />
           </Field>
           <div className="form-row">
             <Field label="Author name">

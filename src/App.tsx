@@ -4,6 +4,7 @@ import { ProjectLayout } from './components/AppShell';
 import { EmptyState } from './components/ui';
 import LibraryPage from './pages/LibraryPage';
 import EditorPage from './pages/EditorPage';
+import ChatPage from './pages/ChatPage';
 import ChaptersPage from './pages/ChaptersPage';
 import StoryArchitectPage from './pages/StoryArchitectPage';
 import ContinuityPage from './pages/ContinuityPage';
@@ -49,6 +50,7 @@ export default function App() {
       <Route path="/project/:projectId" element={<ProjectLayout />}>
         <Route index element={<Navigate to="write" replace />} />
         <Route path="write" element={<EditorPage />} />
+        <Route path="chat" element={<ChatPage />} />
         <Route path="chapters" element={<ChaptersPage />} />
         <Route path="story" element={<StoryArchitectPage />} />
         <Route path="continuity" element={<ContinuityPage />} />
