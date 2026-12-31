@@ -3,15 +3,20 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
-  Cloud,
   Cpu,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FolderSync,
   HardDrive,
   Info,
   LoaderCircle,
+  PlugZap,
   RefreshCw,
+  Server,
   ShieldCheck,
+  Sparkles,
   Upload,
 } from 'lucide-react';
 import { SimpleShell } from '../components/AppShell';
@@ -28,6 +33,8 @@ import {
   cx,
 } from '../components/ui';
 import { useApp } from '../context/AppContext';
+import { BACKENDS, apiKeyOf, backendMeta, backendOf, fetchBackendModels, modelOf, testConnection } from '../ai/direct';
+import { engineInfo } from '../ai/providers';
 import { exportBackup, validateBackup, type BackupFile } from '../db/repository';
 import { downloadBlob } from '../lib/export';
 import { formatDateTime } from '../lib/text';
@@ -48,12 +55,12 @@ import {
   type SyncFolderHandle,
   type SyncMeta,
 } from '../lib/sync';
-import { WRITING_MODES, type WritingMode } from '../types';
+import { WRITING_MODES, type AiBackend, type WritingMode } from '../types';
 
 const SAMPLE_PROSE =
   'The lamp guttered once, then steadied, throwing the keeper’s shadow across the wet stone. Outside, the tide worked at the harbour wall like a patient animal. Mara counted the flashes — twelve seconds apart, no faster — and told herself the light was only doing its duty.';
 
-const PROVIDER_LABEL: Record<string, string> = {
+const PROXY_LABEL: Record<string, string> = {
   gemini: 'Google Gemini (AI Studio)',
   groq: 'Groq',
   openrouter: 'OpenRouter',
@@ -77,6 +84,11 @@ export default function SettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [refreshingAi, setRefreshingAi] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiTest, setAiTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const [aiModels, setAiModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [exportingBackup, setExportingBackup] = useState(false);
   const [pendingImport, setPendingImport] = useState<BackupFile | null>(null);
   const [importing, setImporting] = useState(false);
@@ -287,7 +299,60 @@ export default function SettingsPage() {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
-  const usingLocal = settings.ai.provider !== 'cloud' || !aiStatus.configured;
+  // ---------- AI setup helpers ----------
+  const ai = settings.ai;
+  const backend = backendOf(ai);
+  const meta = backend === 'proxy' ? null : backendMeta(backend);
+  const apiKey = apiKeyOf(ai);
+  const directModel = modelOf(ai);
+  const engine = engineInfo(settings, aiStatus);
+  const modelChoices = [...new Set([...(meta?.models ?? []), directModel, ...aiModels].filter(Boolean))];
+
+  const selectBackend = async (id: AiBackend) => {
+    setAiTest(null);
+    setAiModels([]);
+    setShowKey(false);
+    if (id === 'proxy') {
+      await updateAi({ provider: 'cloud', backend: 'proxy' });
+      return;
+    }
+    await updateAi({ provider: 'cloud', backend: id, model: backendMeta(id).defaultModel });
+  };
+
+  const setBackendKey = (value: string) => {
+    setAiTest(null);
+    void updateAi({ apiKeys: { ...ai.apiKeys, [backend]: value } });
+  };
+
+  const runConnectionTest = async () => {
+    setAiTesting(true);
+    setAiTest(null);
+    const started = Date.now();
+    try {
+      const res = await testConnection(ai);
+      const secs = Math.max(0.1, (Date.now() - started) / 1000).toFixed(1);
+      const snippet = res.reply.length > 60 ? `${res.reply.slice(0, 60)}…` : res.reply;
+      setAiTest({ ok: true, text: `Connected to ${res.model} in ${secs}s — the model replied “${snippet}”.` });
+    } catch (err) {
+      setAiTest({ ok: false, text: err instanceof Error ? err.message : 'The connection test failed.' });
+    } finally {
+      setAiTesting(false);
+    }
+  };
+
+  const loadModels = async () => {
+    setLoadingModels(true);
+    setAiTest(null);
+    try {
+      const models = await fetchBackendModels(ai);
+      setAiModels(models);
+      setAiTest({ ok: true, text: `Loaded ${models.length} model${models.length === 1 ? '' : 's'} — pick one from the Model list.` });
+    } catch (err) {
+      setAiTest({ ok: false, text: err instanceof Error ? err.message : 'Could not load models.' });
+    } finally {
+      setLoadingModels(false);
+    }
+  };
 
   return (
     <SimpleShell active="settings">
@@ -296,7 +361,7 @@ export default function SettingsPage() {
           <div>
             <div className="kicker">Settings</div>
             <h1 className="page-title">Studio preferences</h1>
-            <p className="page-desc">Everything here is stored locally. API keys never touch the browser — they belong on the server only.</p>
+            <p className="page-desc">Everything here is stored locally. Free AI keys you add stay in this browser only — never in backups, sync files or the app code.</p>
           </div>
           <div className="page-actions">
             <Badge tone="green">
@@ -456,17 +521,45 @@ export default function SettingsPage() {
           <div className="panel-head">
             <div>
               <h2>AI writing assistant</h2>
-              <p>Choose how suggestions are generated. In both modes, nothing is ever applied to your manuscript without your explicit click.</p>
+              <p>Pick a real, free AI model for brainstorming, feedback and rewriting. Nothing is ever applied to your manuscript without your explicit click.</p>
             </div>
-            <Button variant="secondary" size="sm" icon={refreshingAi ? <LoaderCircle size={15} className="spin" /> : <RefreshCw size={15} />} onClick={() => void refreshAi()} disabled={refreshingAi}>
-              Refresh server status
-            </Button>
+            {backend === 'proxy' && ai.provider === 'cloud' ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<RefreshCw size={15} />}
+                loading={refreshingAi}
+                onClick={() => void refreshAi()}
+                disabled={refreshingAi}
+              >
+                Refresh server status
+              </Button>
+            ) : null}
           </div>
 
           <div className="provider-choice">
             <button
               type="button"
-              className={cx('provider-card', settings.ai.provider === 'local' && 'active')}
+              className={cx('provider-card', ai.provider === 'cloud' && 'active')}
+              onClick={() => void updateAi({ provider: 'cloud' })}
+            >
+              <span className="provider-icon">
+                <Sparkles size={19} />
+              </span>
+              <span>
+                <strong>
+                  Smart AI{' '}
+                  {engine.active === 'cloud' ? <Badge tone="green">Active</Badge> : <Badge tone="accent">Recommended</Badge>}
+                </strong>
+                <small>
+                  Real cloud models — free, no subscription. Works instantly on the shared no-key model, or faster with your own free key (Gemini, Groq, OpenRouter…).
+                </small>
+              </span>
+              {ai.provider === 'cloud' ? <CheckCircle2 size={18} className="provider-check" /> : null}
+            </button>
+            <button
+              type="button"
+              className={cx('provider-card', ai.provider === 'local' && 'active')}
               onClick={() => void updateAi({ provider: 'local' })}
             >
               <span className="provider-icon">
@@ -474,59 +567,238 @@ export default function SettingsPage() {
               </span>
               <span>
                 <strong>Offline engine</strong>
-                <small>Runs entirely in your browser. Free, private, no network, no content filter applied. Deterministic craft heuristics for every action.</small>
+                <small>
+                  Rule-based fallback that runs entirely in this browser. Private and free, but far less capable — use it offline or when you want zero network.
+                </small>
               </span>
-              {settings.ai.provider === 'local' ? <CheckCircle2 size={18} className="provider-check" /> : null}
-            </button>
-            <button
-              type="button"
-              className={cx('provider-card', settings.ai.provider === 'cloud' && 'active')}
-              onClick={() => void updateAi({ provider: 'cloud' })}
-            >
-              <span className="provider-icon">
-                <Cloud size={19} />
-              </span>
-              <span>
-                <strong>Cloud provider {aiStatus.configured ? <Badge tone="green">Configured</Badge> : <Badge tone="amber">Not configured</Badge>}</strong>
-                <small>Uses a free-tier provider through this app’s server proxy. Only the passage you explicitly submit leaves your device. The provider’s own usage policies apply.</small>
-              </span>
-              {settings.ai.provider === 'cloud' ? <CheckCircle2 size={18} className="provider-check" /> : null}
+              {ai.provider === 'local' ? <CheckCircle2 size={18} className="provider-check" /> : null}
             </button>
           </div>
 
-          <div className={cx('settings-status-note', aiStatus.configured ? 'ok' : 'warn')}>
-            {aiStatus.configured ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+          {ai.provider === 'cloud' ? (
+            <div className="ai-setup">
+              <div className="field-label">Free AI provider</div>
+              <div className="backend-grid" role="radiogroup" aria-label="Free AI provider">
+                {BACKENDS.map((b) => {
+                  const active = backend === b.id;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={cx('backend-card', active && 'active')}
+                      onClick={() => void selectBackend(b.id)}
+                    >
+                      <span className="backend-card-head">
+                        <strong>{b.label}</strong>
+                        {b.badge ? <Badge tone="green">{b.badge}</Badge> : null}
+                        {active ? <Check size={15} className="backend-check" /> : null}
+                      </span>
+                      <small>{b.tagline}</small>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="backend-proxy-line">
+                <button
+                  type="button"
+                  className={cx('text-btn', backend === 'proxy' && 'active')}
+                  onClick={() => void selectBackend('proxy')}
+                >
+                  <Server size={14} /> Self-hosting? Use the server proxy (.env) instead
+                </button>
+                {backend === 'proxy' ? (
+                  <Badge tone={aiStatus.configured ? 'green' : 'amber'}>
+                    {aiStatus.configured ? `Configured · ${PROXY_LABEL[aiStatus.provider ?? ''] ?? aiStatus.provider}` : 'Not configured'}
+                  </Badge>
+                ) : null}
+              </div>
+
+              {backend === 'proxy' ? (
+                <div className={cx('settings-status-note', aiStatus.configured ? 'ok' : 'warn')}>
+                  {aiStatus.configured ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+                  <div>
+                    {aiStatus.configured ? (
+                      <span>
+                        Server proxy ready with <strong>{PROXY_LABEL[aiStatus.provider ?? ''] ?? aiStatus.provider}</strong>. Keys stay on the server; the browser never sees them.
+                      </span>
+                    ) : (
+                      <>
+                        <span>
+                          No server provider is configured on this host. Copy <code>.env.example</code> to <code>.env</code>, add a free key and restart the server — or simply pick one of the direct free providers above (they work on GitHub Pages with no server).
+                        </span>
+                        {aiStatus.hint ? <small>{aiStatus.hint}</small> : null}
+                      </>
+                    )}
+                  </div>
+                </div>
+              ) : meta ? (
+                <div className="backend-detail">
+                  <div className="backend-detail-head">
+                    <div>
+                      <strong>{meta.label}</strong>
+                      <p>{meta.blurb}</p>
+                    </div>
+                    {meta.keyUrl ? (
+                      <a className="btn btn-secondary btn-sm" href={meta.keyUrl} target="_blank" rel="noreferrer noopener">
+                        <ExternalLink size={14} />
+                        <span className="btn-label">{meta.keyLabel}</span>
+                      </a>
+                    ) : null}
+                  </div>
+
+                  {backend === 'custom' ? (
+                    <Field label="Base URL" hint="OpenAI-compatible endpoint, e.g. http://localhost:11434/v1 for Ollama or LM Studio.">
+                      <Input
+                        value={ai.baseUrl}
+                        onChange={(e) => {
+                          setAiTest(null);
+                          void updateAi({ baseUrl: e.target.value });
+                        }}
+                        placeholder="https://api.example.com/v1"
+                        spellCheck={false}
+                        autoComplete="off"
+                      />
+                    </Field>
+                  ) : null}
+
+                  <Field label={meta.keyRequired ? 'API key' : 'API key (optional)'} hint={meta.keyHint}>
+                    <div className="key-input-row">
+                      <Input
+                        type={showKey ? 'text' : 'password'}
+                        value={apiKey}
+                        onChange={(e) => setBackendKey(e.target.value)}
+                        placeholder={meta.keyPlaceholder}
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-label={`${meta.label} API key`}
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        onClick={() => setShowKey((v) => !v)}
+                        aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                        title={showKey ? 'Hide key' : 'Show key'}
+                      >
+                        {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                  </Field>
+                  <p className="key-privacy">
+                    <ShieldCheck size={13} /> Stored only in this browser’s local storage. Never written into backups, sync files or the app’s code — sent only to {meta.label}.
+                  </p>
+
+                  <div className="form-row ai-model-row">
+                    <Field label="Model" hint={`Leave as is for the recommended default (${meta.defaultModel || 'your model name'}).`}>
+                      <Input
+                        list="ai-model-options"
+                        value={ai.model}
+                        onChange={(e) => {
+                          setAiTest(null);
+                          void updateAi({ model: e.target.value });
+                        }}
+                        placeholder={meta.defaultModel || 'model-name'}
+                        spellCheck={false}
+                        autoComplete="off"
+                      />
+                      <datalist id="ai-model-options">
+                        {modelChoices.map((m) => (
+                          <option key={m} value={m} />
+                        ))}
+                      </datalist>
+                    </Field>
+                    <div className="ai-model-actions">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<RefreshCw size={15} />}
+                        loading={loadingModels}
+                        disabled={aiTesting || (meta.keyRequired && !apiKey)}
+                        onClick={() => void loadModels()}
+                      >
+                        Load models
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon={<PlugZap size={15} />}
+                        loading={aiTesting}
+                        disabled={
+                          loadingModels ||
+                          (meta.keyRequired && !apiKey) ||
+                          (backend === 'custom' && (!ai.baseUrl.trim() || !directModel))
+                        }
+                        onClick={() => void runConnectionTest()}
+                      >
+                        Test connection
+                      </Button>
+                    </div>
+                  </div>
+
+                  {aiTest ? (
+                    <div className={cx('settings-status-note', aiTest.ok ? 'ok' : 'warn')} role="status">
+                      {aiTest.ok ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+                      <div>{aiTest.text}</div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className={cx('settings-status-note', engine.active === 'cloud' ? 'ok' : 'warn')}>
+            {engine.active === 'cloud' ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
             <div>
-              {aiStatus.configured ? (
+              {engine.active === 'cloud' ? (
                 <span>
-                  Server proxy ready with <strong>{PROVIDER_LABEL[aiStatus.provider ?? ''] ?? aiStatus.provider}</strong>. Keys stay on the server; the browser never sees them.{!usingLocal ? '' : ' The offline engine is still selected for now.'}
+                  <strong>Active engine:</strong>{' '}
+                  {engine.backend === 'proxy' ? `server proxy · ${engine.model}` : `${engine.backendLabel} · ${engine.model}`}. Only text you submit is sent to
+                  that provider, straight from this browser.{engine.keyless ? ' Shared free tier: about one reply every 45 seconds per network.' : ''}
+                </span>
+              ) : engine.issue ? (
+                <span>
+                  <strong>Smart AI is selected but not ready:</strong> {engine.issue} The offline engine is handling requests until then.
                 </span>
               ) : (
-                <>
-                  <span>
-                    Cloud AI is not set up yet — the offline engine handles every action. To enable a free cloud provider, copy <code>.env.example</code> to <code>.env</code> on the machine running INKWELL, add a free key (Google AI Studio, Groq or OpenRouter), then restart <code>npm run dev</code> or <code>npm start</code>. Never put keys in front-end code.
-                  </span>
-                  {aiStatus.hint ? <small>{aiStatus.hint}</small> : null}
-                </>
+                <span>
+                  <strong>Active engine:</strong> Offline rule-based engine — nothing leaves this device, but replies are template-based. Pick Smart AI above
+                  for real brainstorming.
+                </span>
               )}
             </div>
           </div>
 
-          <div className="form-row">
-            <Field label="Cloud model" hint={aiStatus.configured ? 'Models allowed by the server for the configured provider.' : 'Available once a server provider is configured.'}>
-              <Select
-                value={settings.ai.model}
-                disabled={!aiStatus.configured || modelOptions.length === 0}
-                onChange={(e) => void updateAi({ model: e.target.value })}
-              >
-                <option value="">Server default{aiStatus.configured && aiStatus.models[0] ? ` (${aiStatus.models[0]})` : ''}</option>
-                {modelOptions.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+          {backend === 'proxy' && ai.provider === 'cloud' ? (
+            <div className="form-row">
+              <Field label="Cloud model" hint={aiStatus.configured ? 'Models allowed by the server for the configured provider.' : 'Available once a server provider is configured.'}>
+                <Select
+                  value={settings.ai.model}
+                  disabled={!aiStatus.configured || modelOptions.length === 0}
+                  onChange={(e) => void updateAi({ model: e.target.value })}
+                >
+                  <option value="">Server default{aiStatus.configured && aiStatus.models[0] ? ` (${aiStatus.models[0]})` : ''}</option>
+                  {modelOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={`Creativity (temperature) — ${settings.ai.temperature.toFixed(2)}`} hint="Lower is steadier and more literal; higher is more exploratory.">
+                <input
+                  type="range"
+                  className="range"
+                  min={0}
+                  max={1.2}
+                  step={0.05}
+                  value={settings.ai.temperature}
+                  onChange={(e) => void updateAi({ temperature: Number(e.target.value) })}
+                />
+              </Field>
+            </div>
+          ) : (
             <Field label={`Creativity (temperature) — ${settings.ai.temperature.toFixed(2)}`} hint="Lower is steadier and more literal; higher is more exploratory.">
               <input
                 type="range"
@@ -538,7 +810,7 @@ export default function SettingsPage() {
                 onChange={(e) => void updateAi({ temperature: Number(e.target.value) })}
               />
             </Field>
-          </div>
+          )}
 
           <Field label="Standing instructions for the assistant" hint="Applied to every action in both engines. Keep it short and specific — it is sent as a system instruction.">
             <Textarea rows={4} value={settings.ai.customInstructions} onChange={(e) => void updateAi({ customInstructions: e.target.value })} />
@@ -554,7 +826,10 @@ export default function SettingsPage() {
           <div className="settings-note">
             <Info size={16} />
             <div>
-              <strong>How privacy works.</strong> Default and offline engine: your manuscript never leaves this browser. Cloud engine: text is sent only when you press Run in the assistant, through <code>/api/ai</code> on this app’s server, using the key configured there. Every result waits in a review panel — Apply, Keep for later, or Discard. The offline engine applies no content filter or moralising layer; cloud output still follows whatever policies the free provider enforces.
+              <strong>How privacy works.</strong> Smart AI: only what you submit — your message or passage, plus the story bible and current chapter that give
+              it context — is sent straight from this browser to the provider you chose. Your free key (if any) stays in this browser and is stripped from
+              every backup and sync file. Offline engine: nothing leaves this device. Every result still waits in a review panel — Apply, Keep for later, or
+              Discard. Providers apply their own usage policies; local models via Ollama are fully uncensored.
             </div>
           </div>
         </section>

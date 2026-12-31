@@ -1,5 +1,5 @@
 /* INKWELL service worker — offline shell + runtime caching. Manuscripts live in IndexedDB, not here. */
-const VERSION = 'inkwell-v5';
+const VERSION = 'inkwell-v6';
 const PRECACHE = `${VERSION}-precache`;
 const RUNTIME = `${VERSION}-runtime`;
 

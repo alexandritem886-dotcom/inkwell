@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { AlertTriangle, Sparkles } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useWorkspace } from '../hooks/useWorkspace';
-import { activeProvider } from '../ai/providers';
+import { engineInfo } from '../ai/providers';
 import { AssistantChat } from '../components/AssistantChat';
 import { PageIntro, Select, cx } from '../components/ui';
 
@@ -24,10 +25,10 @@ export default function ChatPage() {
     );
   }
 
-  const provider = activeProvider(settings, aiStatus);
+  const engine = engineInfo(settings, aiStatus);
+  const provider = engine.active;
   const chapter = chapterId === 'none' ? null : chapters.find((c) => c.id === chapterId) ?? null;
   const chatChapter = chapter ? { id: chapter.id, title: chapter.title } : null;
-  const cloudModel = settings.ai.model || aiStatus.models[0] || aiStatus.provider || 'cloud';
 
   return (
     <div className="page-wrap chat-page">
@@ -60,7 +61,7 @@ export default function ChatPage() {
           <span className="chat-page-engine-text">
             {provider === 'cloud' ? (
               <>
-                Cloud · <strong>{cloudModel}</strong>
+                Smart AI · <strong>{engine.backendLabel}</strong> · {engine.model}
               </>
             ) : (
               <>
@@ -72,6 +73,25 @@ export default function ChatPage() {
             AI settings
           </Link>
         </div>
+        {engine.issue ? (
+          <div className="chat-setup-nudge is-warn">
+            <AlertTriangle size={15} />
+            <span>{engine.issue}</span>
+            <Link to="/settings">Open AI settings</Link>
+          </div>
+        ) : provider === 'cloud' && engine.keyless ? (
+          <div className="chat-setup-nudge">
+            <Sparkles size={15} />
+            <span>Free shared model: about 1 reply every 45s. Add a free Gemini, Groq or OpenRouter key for instant replies.</span>
+            <Link to="/settings">Connect</Link>
+          </div>
+        ) : provider === 'local' ? (
+          <div className="chat-setup-nudge">
+            <Sparkles size={15} />
+            <span>The offline engine is rule-based. Switch to Smart AI for real brainstorming, critique and rewriting.</span>
+            <Link to="/settings">Switch on Smart AI</Link>
+          </div>
+        ) : null}
         <AssistantChat
           key={chatChapter?.id ?? 'none'}
           project={project}

@@ -1,4 +1,6 @@
 import type {
+  AiBackend,
+  AiSettings,
   Chapter,
   CoverTheme,
   Folder,
@@ -36,7 +38,10 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultMode: 'drafting',
   dailyGoalDefault: 500,
   ai: {
-    provider: 'local',
+    provider: 'cloud',
+    backend: 'pollinations',
+    apiKeys: {},
+    baseUrl: '',
     model: '',
     customInstructions:
       'Preserve my voice. Prefer concrete images over abstractions. Do not add new plot facts, characters, or canon details that are not already on the page.',
@@ -45,18 +50,49 @@ export const DEFAULT_SETTINGS: Settings = {
   },
 };
 
+const AI_BACKENDS: AiBackend[] = ['pollinations', 'gemini', 'groq', 'openrouter', 'mistral', 'custom', 'proxy'];
+
+export function normalizeAiSettings(raw: Partial<AiSettings> | undefined): AiSettings {
+  const base: AiSettings = { ...DEFAULT_SETTINGS.ai, apiKeys: {} };
+  if (!raw || typeof raw !== 'object') return base;
+  // Builds before the free cloud models stored no `backend` and defaulted to the offline engine.
+  // Upgrade those settings so existing users get the smart model immediately.
+  const legacy = !('backend' in raw);
+  const backend: AiBackend = typeof raw.backend === 'string' && (AI_BACKENDS as string[]).includes(raw.backend) ? raw.backend : 'pollinations';
+  const apiKeys: Partial<Record<AiBackend, string>> = {};
+  if (raw.apiKeys && typeof raw.apiKeys === 'object') {
+    for (const b of AI_BACKENDS) {
+      const value = (raw.apiKeys as Record<string, unknown>)[b];
+      if (typeof value === 'string' && value.trim()) apiKeys[b] = value.trim();
+    }
+  }
+  return {
+    provider: legacy ? 'cloud' : raw.provider === 'local' ? 'local' : 'cloud',
+    backend,
+    apiKeys,
+    baseUrl: typeof raw.baseUrl === 'string' ? raw.baseUrl : '',
+    model: legacy ? '' : typeof raw.model === 'string' ? raw.model : '',
+    customInstructions: typeof raw.customInstructions === 'string' ? raw.customInstructions : base.customInstructions,
+    temperature:
+      typeof raw.temperature === 'number' && Number.isFinite(raw.temperature)
+        ? Math.min(1.2, Math.max(0, raw.temperature))
+        : base.temperature,
+    preserveVoice: raw.preserveVoice !== false,
+  };
+}
+
 let initPromise: Promise<{ settings: Settings; projects: Project[] }> | null = null;
 
 export async function loadSettings(): Promise<Settings> {
   const saved = await idbGet<{ key: string; value: Partial<Settings> }>('kv', SETTINGS_KEY);
-  if (!saved) return { ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai } };
+  if (!saved) return { ...DEFAULT_SETTINGS, ai: { ...DEFAULT_SETTINGS.ai, apiKeys: {} } };
   const stored = saved.value ?? {};
   const theme = stored.theme === 'system' || isThemeId(stored.theme) ? stored.theme : DEFAULT_SETTINGS.theme;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
     theme,
-    ai: { ...DEFAULT_SETTINGS.ai, ...(stored.ai ?? {}) },
+    ai: normalizeAiSettings(stored.ai),
   };
 }
 
@@ -355,7 +391,8 @@ export async function exportBackup(): Promise<BackupFile> {
     app: 'inkwell-backup',
     version: 1,
     exportedAt: Date.now(),
-    settings,
+    // API keys are local-only secrets: backups and folder sync never carry them.
+    settings: { ...settings, ai: { ...settings.ai, apiKeys: {} } },
     projects,
     data: Object.fromEntries(entries) as Record<ProjectStore, { id: string }[]>,
   };
@@ -382,11 +419,11 @@ export async function importBackup(backup: BackupFile): Promise<{ projects: numb
     records += items.length;
   }
   if (backup.settings) {
-    const merged: Settings = {
-      ...DEFAULT_SETTINGS,
-      ...backup.settings,
-      ai: { ...DEFAULT_SETTINGS.ai, ...(backup.settings.ai ?? {}) },
-    };
+    const current = await loadSettings();
+    const mergedAi = normalizeAiSettings({ ...(backup.settings.ai ?? {}), apiKeys: {} });
+    // Never read keys from a backup file, and never wipe the keys already saved in this browser.
+    mergedAi.apiKeys = { ...current.ai.apiKeys };
+    const merged: Settings = { ...DEFAULT_SETTINGS, ...backup.settings, ai: mergedAi };
     await saveSettings(merged);
   }
   initPromise = null;

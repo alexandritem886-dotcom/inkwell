@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Eraser, SendHorizontal, Sparkles } from 'lucide-react';
 import type { AiStatus, ChatHints, ChatMessage, Project, Settings, WorkspaceData } from '../types';
-import { runChat } from '../ai/providers';
+import { engineInfo, runChat } from '../ai/providers';
 import { buildStoryContext } from '../lib/ai/prompts';
 import { htmlToPlainText, uid } from '../lib/text';
 import { idbGet, idbPut } from '../db/db';
@@ -30,8 +30,21 @@ export function AssistantChat({ project, data, chapter, settings, aiStatus, prov
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const [thinking, setThinking] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
+  const engine = useMemo(() => engineInfo(settings, aiStatus), [settings, aiStatus]);
 
   const chapterContent = useMemo(() => (chapter ? data.chapters.find((c) => c.id === chapter.id)?.content ?? '' : ''), [chapter, data.chapters]);
   const plain = useMemo(() => htmlToPlainText(chapterContent), [chapterContent]);
@@ -81,7 +94,7 @@ export function AssistantChat({ project, data, chapter, settings, aiStatus, prov
   useEffect(() => {
     const el = threadRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, sending]);
+  }, [messages, sending, streamingText, thinking, notice]);
 
   const send = async (raw?: string) => {
     const content = (raw ?? input).trim();
@@ -91,6 +104,11 @@ export function AssistantChat({ project, data, chapter, settings, aiStatus, prov
     setMessages(nextHistory);
     setInput('');
     setSending(true);
+    setStreamingText('');
+    setThinking('');
+    setNotice(null);
+    let streamed = '';
+    let thought = '';
     try {
       const reply = await runChat(
         {
@@ -102,20 +120,40 @@ export function AssistantChat({ project, data, chapter, settings, aiStatus, prov
         },
         settings,
         aiStatus,
+        {
+          onDelta: (chunk) => {
+            streamed += chunk;
+            if (aliveRef.current) setStreamingText(streamed);
+          },
+          onThinking: (chunk) => {
+            thought = (thought + chunk).slice(-1200);
+            if (aliveRef.current) setThinking(thought);
+          },
+          onNotice: (message) => {
+            if (aliveRef.current) setNotice(message);
+          },
+        },
       );
+      if (!aliveRef.current) return;
       setMessages((prev) => [
         ...prev,
         { id: uid('msg'), role: 'assistant', content: reply.content, createdAt: Date.now(), provider: reply.provider, model: reply.model },
       ]);
     } catch (err) {
+      if (!aliveRef.current) return;
       const message = err instanceof Error ? err.message : 'The assistant could not reply.';
       setMessages((prev) => [
         ...prev,
         { id: uid('msg'), role: 'assistant', content: `${message} Your manuscript is untouched.`, createdAt: Date.now(), provider, error: true },
       ]);
     } finally {
-      setSending(false);
-      inputRef.current?.focus();
+      if (aliveRef.current) {
+        setSending(false);
+        setStreamingText('');
+        setThinking('');
+        setNotice(null);
+        inputRef.current?.focus();
+      }
     }
   };
 
@@ -124,8 +162,6 @@ export function AssistantChat({ project, data, chapter, settings, aiStatus, prov
     setMessages([]);
     inputRef.current?.focus();
   };
-
-  const cloudModel = settings.ai.model || aiStatus.models[0] || aiStatus.provider || 'cloud';
 
   return (
     <div className="chat-panel">
@@ -166,18 +202,44 @@ export function AssistantChat({ project, data, chapter, settings, aiStatus, prov
                 <div className="chat-text">{m.content}</div>
               </div>
               {m.role === 'assistant' && !m.error ? (
-                <div className="chat-meta">{m.provider === 'cloud' ? `Cloud · ${m.model || cloudModel}` : 'Offline engine'}</div>
+                <div className="chat-meta">{m.provider === 'cloud' ? `Cloud · ${m.model || engine.model}` : 'Offline engine'}</div>
               ) : null}
             </div>
           ))
         )}
         {sending ? (
           <div className="chat-msg is-assistant">
-            <div className="chat-bubble chat-typing" aria-label="Assistant is writing a reply">
-              <span />
-              <span />
-              <span />
-            </div>
+            {streamingText ? (
+              <div className="chat-bubble is-streaming">
+                <div className="chat-text">
+                  {streamingText}
+                  <span className="chat-caret" aria-hidden="true" />
+                </div>
+              </div>
+            ) : thinking ? (
+              <div className="chat-bubble is-thinking" aria-label="Assistant is thinking">
+                <div className="chat-thinking-label">
+                  <span className="chat-mini-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  Thinking it through…
+                </div>
+                <div className="chat-thinking">{thinking.replace(/\s+/g, ' ').trim().slice(-320)}</div>
+              </div>
+            ) : (
+              <div className="chat-bubble chat-typing" aria-label="Assistant is writing a reply">
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
+            {notice ? (
+              <div className="chat-meta chat-notice" role="status">
+                {notice}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -213,7 +275,7 @@ export function AssistantChat({ project, data, chapter, settings, aiStatus, prov
         </div>
         <p className="chat-foot-note">
           {provider === 'cloud'
-            ? `Sending shares this message, the story bible and the current chapter with ${cloudModel}. Enter to send · Shift+Enter for a new line.`
+            ? `Sending shares this message, the story bible and the current chapter with ${engine.model} (${engine.backendLabel}). Enter to send · Shift+Enter for a new line.`
             : 'Offline engine — messages stay on this device. Enter to send · Shift+Enter for a new line.'}
         </p>
       </div>

@@ -22,7 +22,7 @@ import {
   type PlotFlag,
 } from '../lib/ai/analyzers';
 import { buildStoryContext } from '../lib/ai/prompts';
-import { activeProvider, runAssistant } from '../ai/providers';
+import { engineInfo, runAssistant } from '../ai/providers';
 import { formatNumber, htmlToPlainText, initials } from '../lib/text';
 import { useToast } from '../components/Toast';
 import {
@@ -126,7 +126,8 @@ export default function StoryLabPage() {
     );
   }
 
-  const provider = activeProvider(settings, aiStatus);
+  const engine = engineInfo(settings, aiStatus);
+  const providerLabel = engine.active === 'cloud' ? `Smart AI · ${engine.model}` : 'Offline engine';
 
   const runAiPass = async (targetTab: 'dialogue' | 'description', chapter: Chapter) => {
     setAiError(null);
@@ -311,7 +312,7 @@ export default function StoryLabPage() {
               >
                 AI dialogue pass
               </Button>
-              <span className="muted">Read-only feedback · {provider === 'cloud' ? 'Cloud' : 'Offline engine'}</span>
+              <span className="muted">Read-only feedback · {providerLabel}</span>
             </div>
           </div>
 
@@ -427,7 +428,7 @@ export default function StoryLabPage() {
               >
                 AI description pass
               </Button>
-              <span className="muted">Read-only feedback · {provider === 'cloud' ? 'Cloud' : 'Offline engine'}</span>
+              <span className="muted">Read-only feedback · {providerLabel}</span>
             </div>
           </div>
 

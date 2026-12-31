@@ -269,8 +269,15 @@ export interface WritingSession {
   date: string;
 }
 
+export type AiBackend = 'pollinations' | 'gemini' | 'groq' | 'openrouter' | 'mistral' | 'custom' | 'proxy';
+
 export interface AiSettings {
   provider: 'local' | 'cloud';
+  /** Where "cloud" runs: a keyless/keyed provider called straight from this browser, or the self-hosted /api/ai proxy. */
+  backend: AiBackend;
+  /** Per-provider free API keys. Stored only in this browser and stripped from every backup/sync file. */
+  apiKeys: Partial<Record<AiBackend, string>>;
+  baseUrl: string;
   model: string;
   customInstructions: string;
   temperature: number;

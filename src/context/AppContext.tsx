@@ -56,7 +56,7 @@ const FALLBACK_AI_STATUS: AiStatus = {
   configured: false,
   provider: null,
   models: [],
-  hint: 'Cloud AI is not configured on this server. The offline writing engine is ready.',
+  hint: 'No server proxy on this host — smart AI runs directly from this browser instead (configure it in Settings).',
 };
 
 function sortProjects(projects: Project[]): Project[] {

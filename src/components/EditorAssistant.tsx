@@ -21,7 +21,7 @@ import {
   type Suggestion,
   type WorkspaceData,
 } from '../types';
-import { activeProvider, runAssistant } from '../ai/providers';
+import { engineInfo, runAssistant } from '../ai/providers';
 import { REWRITE_STYLES } from '../lib/ai/local';
 import { buildStoryContext } from '../lib/ai/prompts';
 import { excerpt } from '../lib/text';
@@ -109,7 +109,8 @@ export function EditorAssistant({
   const [busyApply, setBusyApply] = useState(false);
   const [tab, setTab] = useState<'assist' | 'chat'>('chat');
 
-  const provider = activeProvider(settings, aiStatus);
+  const engine = useMemo(() => engineInfo(settings, aiStatus), [settings, aiStatus]);
+  const provider = engine.active;
   const selectedAction = AI_ACTIONS.find((a) => a.id === action) ?? AI_ACTIONS[0];
   const effectiveScope = scopeChoice ?? (selection.valid ? 'selection' : 'chapter');
 
@@ -305,7 +306,7 @@ export function EditorAssistant({
           <span>
             {provider === 'cloud' ? (
               <>
-                Cloud · <strong>{settings.ai.model || aiStatus.models[0] || aiStatus.provider}</strong>
+                {engine.backendLabel} · <strong>{engine.model}</strong>
               </>
             ) : (
               <>
@@ -317,11 +318,7 @@ export function EditorAssistant({
             setup
           </Link>
         </div>
-        {settings.ai.provider === 'cloud' && provider === 'local' ? (
-          <p className="assistant-hint-note">
-            Cloud AI is selected but this server has no provider configured, so the offline engine is being used.
-          </p>
-        ) : null}
+        {engine.issue ? <p className="assistant-hint-note">{engine.issue}</p> : null}
 
         <div className="assistant-section">
           <div className="field-label">Action</div>
